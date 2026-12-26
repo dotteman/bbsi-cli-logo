@@ -35,7 +35,7 @@ def dock(face, top, cols, line):
     return small
 
 
-# Codex owns the lower region. Keep alternate-screen switches and whole
+# The child CLI owns the lower region. Keep alternate-screen switches and whole
 # screen erases local to it, including CSI sequences split across reads.
 CSI = re.compile(rb'\x1b\[([0-?]*)([ -/]*)([@-~])')
 PARTIAL = re.compile(rb'\x1b(?:\[[0-?]*[ -/]*)?\Z')
@@ -67,7 +67,7 @@ def write_all(fd, data):
         data = data[os.write(fd, data):]
 
 
-def run(header, line, args):
+def run(header, line, command):
     def layout():
         cols, rows = shutil.get_terminal_size()
         top = 5 if rows >= 13 and cols > len(header[0])//2 else 1
@@ -79,7 +79,7 @@ def run(header, line, args):
     if not pid:
         try:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', rows-top+1, cols, 0, 0))
-            os.execvp('codex', ['codex', *args])
+            os.execvp(command[0], command)
         except OSError as exc:
             os.write(2, str(exc).encode())
             os._exit(127)

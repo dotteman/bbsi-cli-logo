@@ -68,11 +68,14 @@ args=sys.argv[1:]
 flags=[]
 while args and args[0] in ('--spin','--pinned','--preview'):
     flags.append(args.pop(0))
+# An explicit target consumes one token. Forward everything after it unchanged.
+target=args.pop(0) if args and args[0] in ('codex','claude') else 'codex'
+command=[target,*args]
 pinned='--pinned' in flags
 spin=pinned or '--spin' in flags
 preview='--preview' in flags and not args
 if not preview and '--preview' in flags:
-    args.insert(0,'--preview')
+    command.insert(1,'--preview')
 cols,height=shutil.get_terminal_size()
 interactive=(sys.stdout.isatty() and sys.stdin.isatty() and cols>=42
              and height>=13 and os.getenv('TERM')!='dumb')
@@ -100,8 +103,8 @@ elif interactive and (preview or spin or not args):
             time.sleep(0.35)
             header=header_ui.dock(face,top,cols,line)
             if not preview:
-                raise SystemExit(header_ui.run(header,line,args))
+                raise SystemExit(header_ui.run(header,line,command))
         time.sleep(0.8 if spin else 0.2)
     finally:
         print('\033[0m\033[?25h\033[?1049l',end='',flush=True)
-if not preview: os.execvp('codex',['codex',*args])
+if not preview: os.execvp(target,command)
