@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+import os,sys,shutil,time
+from pathlib import Path
+rows=Path(__file__).with_name('mask').read_text().splitlines()
+colors={'B':(35,102,205),'C':(10,193,246),'W':(202,224,250)}
+width=len(rows[0])
+def ease(t):
+    t=max(0,min(1,t))
+    return t*t*(3-2*t)
+
+def strokes(row,y):
+    # Each B has two stems. Open their counters from the middle of
+    # the blue and cyan bands, keeping the original white bowl as S and I.
+    left=row.index('B')
+    cyan=row.index('C')
+    white=row.index('W')
+    right=len(row.rstrip('.'))
+    gap=row.find('.',white,right)
+    split=right-9 if gap<0 else gap
+    last=split if gap<0 else row.index('W',gap)
+    blue_mid=left+8
+    cyan_mid=(cyan+white)/2
+    source=[(left,blue_mid),(blue_mid,cyan),(cyan,cyan_mid),
+            (cyan_mid,white),(white,split),(last,right)]
+
+    bar=y<6 or 16<=y<22 or y>=32
+    corner=min(y,abs(y-18.5),37-y)
+    end=21-max(0,4-corner)
+    b=[(0,10),(10,end)] if bar else [(0,6),(15,21)]
+    s=(0,21) if bar else ((0,6) if y<16 else (15,21))
+    return list(zip(source,b+b+[s,(0,6)],(0,0,1,1,2,3),'BBCCWW'))
+
+geometry=[strokes(rows[y+1],y) for y in range(38)]
+
+def animation_frame(t,canvas):
+    pad=(canvas-width)//2
+    face=[['.']*canvas for _ in rows]
+    morph=ease(t/0.62)
+    scale=min(1,(canvas-28)/69)
+    gap=min(12,(canvas-10-69*scale)/3)*ease((t-0.08)/0.92)
+    start=(canvas-69*scale-3*gap)/2
+    for y,spans in enumerate(geometry):
+        left=start+(18.5-y)*0.27
+        for source,target,letter,color in spans:
+            origin=left+letter*(21*scale+gap)
+            # Move both edges continuously while the letters drift apart.
+            a,b=[round((pad+x)*(1-morph)+(origin+u*scale)*morph)
+                 for x,u in zip(source,target)]
+            face[y+1][a:b]=[color]*(b-a)
+    return face
+
+def line(y,face):
+    out=''
+    for x in range(0,len(face[0]),2):
+        bits=0
+        for j,pair in enumerate([(1,8),(2,16),(4,32),(64,128)]):
+            for i,bit in enumerate(pair):
+                c=face[y+j][x+i] if y+j<len(face) else '.'
+                if c in colors:
+                    bits |= bit
+                    rgb=colors[c]
+        if bits:
+            out+='\033[38;2;%d;%d;%dm'%rgb+chr(10240+bits)
+        else:
+            out+=' '
+    return out+'\033[0m'
+args=sys.argv[1:]
+flags=[]
+while args and args[0] in ('--spin','--pinned','--preview'):
+    flags.append(args.pop(0))
+pinned='--pinned' in flags
+spin=pinned or '--spin' in flags
+preview='--preview' in flags and not args
+if not preview and '--preview' in flags:
+    args.insert(0,'--preview')
+cols,height=shutil.get_terminal_size()
+interactive=(sys.stdout.isatty() and sys.stdin.isatty() and cols>=42
+             and height>=13 and os.getenv('TERM')!='dumb')
+if preview and not interactive:
+    for y in range(0,len(rows),4):
+        print(' '*max(0,(cols-41)//2)+line(y,rows))
+elif interactive and (preview or spin or not args):
+    top=1+(height-11)//2
+    canvas=min(116,2*(cols-1))
+    left=1+(cols-canvas//2)//2
+    try:
+        print('\033[?1049h\033[?25l\033[2J',end='')
+        start=time.monotonic()
+        if spin:
+            from spin import sequence
+            frames=sequence(rows,canvas,colors,animation_frame)
+        else:
+            frames=(animation_frame(i/45,canvas) for i in range(46))
+        for frame,face in enumerate(frames):
+            print(''.join(f'\033[{top+y//4};{left}H'+line(y,face)
+                          for y in range(0,len(rows),4)),end='',flush=True)
+            time.sleep(max(0,start+(frame+1)/30-time.monotonic()))
+        if pinned:
+            import pinned as header_ui
+            time.sleep(0.35)
+            header=header_ui.dock(face,top,cols,line)
+            if not preview:
+                raise SystemExit(header_ui.run(header,line,args))
+        time.sleep(0.8 if spin else 0.2)
+    finally:
+        print('\033[0m\033[?25h\033[?1049l',end='',flush=True)
+if not preview: os.execvp('codex',['codex',*args])
